@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from collections import defaultdict, deque
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -53,6 +55,32 @@ class ChatRequest(BaseModel):
 class CheckRequest(BaseModel):
     profile: Profile = Profile()
     plan: list[str] = []
+
+
+# ---------------------------------------------------------------- per-visitor limit
+# When the site is public, anyone with the link uses our Gemini quota. Keep each visitor to a fair share.
+
+CHAT_LIMIT = int(os.getenv("CHAT_LIMIT", "20") or 20)      # questions per visitor...
+CHAT_WINDOW = int(os.getenv("CHAT_WINDOW", "600") or 600)  # ...per this many seconds
+_recent: dict[str, deque] = defaultdict(deque)
+
+
+def visitor_id(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")   # set by Render's proxy
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+def check_limit(request: Request) -> None:
+    if CHAT_LIMIT <= 0:
+        return
+    now, q = time.monotonic(), _recent[visitor_id(request)]
+    while q and now - q[0] > CHAT_WINDOW:
+        q.popleft()
+    if len(q) >= CHAT_LIMIT:
+        wait = int(CHAT_WINDOW - (now - q[0])) + 1
+        raise HTTPException(429, f"You've asked {CHAT_LIMIT} questions in the last {CHAT_WINDOW // 60} minutes. "
+                                 f"Please wait about {max(1, wait // 60)} minute(s) and try again.")
+    q.append(now)
 
 
 # ---------------------------------------------------------------- helpers
@@ -155,9 +183,12 @@ def check(req: CheckRequest):
 
 
 @app.post("/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
     if not req.message.strip():
         raise HTTPException(400, "Please type a question.")
+    check_limit(request)
+    if len(req.message) > 2000:
+        raise HTTPException(400, "Please keep questions under 2,000 characters.")
     profile = req.profile.model_dump()
     s = checks.student_from_profile(profile)
     plan = [c for c in (checks.normalize_code(p) for p in req.plan) if c]

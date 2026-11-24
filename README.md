@@ -45,6 +45,25 @@ If chat answers say *"The AI isn't connected right now"*, the response's `ai_err
 `frontend/CHANGES.md` for what changed from Adeline's version. If the backend is off, the page still opens
 from `frontend/index.html` and falls back to her scripted demo replies.
 
+## Put it online (Render)
+
+The repo includes `render.yaml`, so Render can set everything up from GitHub.
+
+1. Go to **https://render.com**, click **Get Started**, and sign up with **GitHub**.
+2. Click **New** → **Blueprint**, connect GitHub if asked, and pick this repository.
+3. When it asks for **GEMINI_API_KEY**, paste your Gemini key. Leave the other values as they are.
+4. Click **Deploy Blueprint** (Render may call it **Apply**). The first build takes a few minutes.
+5. Open the link Render shows (like `https://husky-path.onrender.com`) and check `/health` says `"ai_connected": true`.
+
+After that, every `git push` to `main` updates the site automatically.
+
+- **Free plan:** the site sleeps after 15 minutes with no visitors; the next visit takes about a minute to wake it.
+  Before a demo, open the link a few minutes early.
+- **Always on:** in Render, open the service → **Settings** → **Instance Type** → **Starter** (paid).
+- **Fair use:** each visitor can ask `CHAT_LIMIT` questions (default 20) per 10 minutes, so one person
+  can't use up the Gemini quota. Change it in Render under **Environment**.
+- **The key** lives only in Render's settings, never in GitHub.
+
 ## Endpoints
 
 | Method | Path | What it does |
@@ -88,6 +107,7 @@ Each card has `code`, `title`, `credits`, `reason` (from the AI), `reqLabel`, `d
 | `backend/data/ece_requirements.json` | ECE placement and graduation requirements (Autumn 2025+ rules) |
 | `backend/data/ece_sample_plan.json` | Official sample four-year plan for Engineering Undeclared students |
 | `backend/data/sections_winter2027.json` | Winter 2027 sections (SLN, days, times, instructor), built from the team's file by `tools/build_sections.py` |
+| `render.yaml`, `.python-version` | Settings Render uses to put the site online |
 | `backend/tools/build_data.py` | Rebuilds the three data files; edit course facts here |
 | `backend/test_checks.py` | Tests |
 | `DATA_GAPS.md` | What the sources didn't say, and what to verify |

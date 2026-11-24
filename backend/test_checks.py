@@ -259,3 +259,19 @@ def test_card_shows_winter_sections_or_says_missing(monkeypatch):
 def test_check_plan_includes_sections():
     r = checks.check_plan(student(FIRST_YEAR), ["MATH 126", "PHYS 121"])
     assert r["sections"]["time_conflict"] is False and set(r["sections"]["suggested"]) == {"MATH 126", "PHYS 121"}
+
+
+# ---------- public launch: per-visitor limit
+
+def test_chat_limit_per_visitor(monkeypatch):
+    monkeypatch.setattr(app_module, "CHAT_LIMIT", 2)
+    app_module._recent.clear()
+    monkeypatch.setattr(ai, "call_model", lambda p: {"title": "t", "intro": "i", "courses": []})
+    h = {"x-forwarded-for": "203.0.113.7"}
+    assert client.post("/chat", json={"message": "hi"}, headers=h).status_code == 200
+    assert client.post("/chat", json={"message": "hi"}, headers=h).status_code == 200
+    r = client.post("/chat", json={"message": "hi"}, headers=h)
+    assert r.status_code == 429 and "wait" in r.json()["detail"]
+    # a different visitor is unaffected
+    assert client.post("/chat", json={"message": "hi"}, headers={"x-forwarded-for": "198.51.100.9"}).status_code == 200
+    app_module._recent.clear()

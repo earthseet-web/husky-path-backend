@@ -96,6 +96,9 @@
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text, profile: profilePayload(), preferences: prefs, plan, history: history.slice(-6) })
     });
+    if (res.status === 429 || res.status === 400) {   // over the per-visitor limit, or a bad question
+      const err = new Error('limit'); err.detail = (await res.json().catch(() => ({}))).detail; throw err;
+    }
     if (!res.ok) throw new Error(`Backend returned ${res.status}`);
     return res.json();
   }
@@ -130,8 +133,9 @@
       loading.remove();
       history.push({ role: 'user', text }, { role: 'assistant', text: `${r.title}. ${r.intro}` });
       addMessage(renderBackendReply(r), 'assistant');
-    }).catch(() => {
+    }).catch(err => {
       loading.remove();
+      if (err.detail) { addMessage(`<p class="advisor-caveat">${esc(err.detail)}</p>`, 'assistant'); return; }
       addMessage(`<p class="advisor-caveat">The Husky Path backend isn't reachable, so this is the scripted demo reply using fictional sample courses.</p>${scriptedReply(text)}`, 'assistant');
     });
   };

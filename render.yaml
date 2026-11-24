@@ -1,0 +1,17 @@
+# Render Blueprint: deploys Husky Path (backend + front end) as one web service.
+# In Render: New > Blueprint > pick this repo. You'll be asked for GEMINI_API_KEY.
+services:
+  - type: web
+    name: husky-path
+    runtime: python
+    plan: free            # change to "starter" (paid) to stay awake without the ~1 minute wake-up
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false       # secret: Render asks for it when you create the service
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: CHAT_LIMIT
+        value: "20"       # questions per visitor per 10 minutes
