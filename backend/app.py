@@ -103,6 +103,8 @@ def course_card(code: str, reason: str, student: checks.Student, avoid_friday: b
         warns.append("You've already completed this course.")
     elif code in student.in_progress:
         warns.append("You're taking this now.")
+    elif st["status"] == "met" and st["grade_check"]:
+        warns.append("Prerequisites likely met, but needs a grade check: " + checks.grade_check_text(st["grade_check"]))
     elif st["status"] == "met":
         fits.append("Prerequisites met (based on what you entered)")
     elif st["status"] == "no_prereqs":
@@ -116,7 +118,12 @@ def course_card(code: str, reason: str, student: checks.Student, avoid_friday: b
     if note:
         warns.insert(0, note)
     warns += st["notes"]
-    if not checks.sections_for(code):
+    if not checks.target_has_sections(student):
+        q = student.target_quarter
+        warns.append(f"No {q} section times in our data (we only have {checks.SECTIONS_QUARTER}). "
+                     + (f"Usually offered: {quarters_text(c['offered'])}; " if c.get("offered") else "")
+                     + "confirm in MyPlan.")
+    elif not checks.sections_for(code):
         warns.append(f"Usually offered: {quarters_text(c['offered'])} (not confirmed for a specific quarter)" if c.get("offered")
                      else "Quarters offered not listed in the catalog; check MyPlan")
     credits = c["credits"] if c["credits"] == c["credits_max"] else f"{c['credits']}-{c['credits_max']}"
@@ -124,6 +131,36 @@ def course_card(code: str, reason: str, student: checks.Student, avoid_friday: b
             "description": c["description"], "prereq_text": c["prereq_text"], "url": c["url"],
             "offered": c.get("offered"), "fits": fits, "warns": warns,
             "sections": [{**s, "text": checks.section_text(s)} for s in checks.sections_for(code)]}
+
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_CREDIT_NUM = re.compile(r"\b(\d{1,2})(?:\.\d)?\s*-?\s*credits?\b", re.I)
+_SMALL_NUM = re.compile(r"(?<![\d:.])(\d{1,2})(?:\.0)?(?![\d:])")   # not course numbers or clock times
+_TOTAL_WORDS = re.compile(r"\b(total|add(?:s|ing)? up|bring|brings|come to|comes to|plan|quarter|schedule|load|balanced|taking|currently|enrolled|registered)\b", re.I)
+_SUBSTITUTE = re.compile(r"\b(instead of|in place of|replace|replaces|substitut\w*|swap|rather than)\b", re.I)
+
+
+def _clean_intro(intro: str, allowed_credits: set[int]) -> str:
+    """Safety net for AI wording: drop sentences that state a credit total the code didn't compute,
+    or that claim MATH 207 and MATH 208 can replace each other; never say a course was 'added'."""
+    kept = []
+    for sent in _SENTENCE.split(intro.strip()):
+        # In a sentence about credits and a plan/total, every small number must be one the code computed.
+        nums = {int(n) for n in _SMALL_NUM.findall(sent)} if _CREDIT_NUM.search(sent) else set()
+        if nums and _TOTAL_WORDS.search(sent) and not nums <= allowed_credits:
+            continue
+        if re.search(r"\b207\b", sent) and re.search(r"\b208\b", sent) and _SUBSTITUTE.search(sent):
+            continue
+        kept.append(sent)
+    out = " ".join(kept)
+    out = re.sub(r"\b(?:I've|I have|I)\s+(?:also\s+)?added\b", "I suggest adding", out)
+    out = re.sub(r"\b(?:has|have)\s+been\s+added\b", "is suggested", out)
+    out = re.sub(r"\badded (?:it |them )?to your (?:draft|plan|schedule)\b", "suggested for your plan", out)
+    return out
+
+
+MATH_RULE = ("ECE needs both MATH 207 (or AMATH 351) and MATH 208 (or AMATH 352); "
+             "neither one replaces the other.")
 
 
 def shape_reply(raw: dict, student: checks.Student, source: str, avoid_friday: bool = False) -> dict:
@@ -138,10 +175,20 @@ def shape_reply(raw: dict, student: checks.Student, source: str, avoid_friday: b
         elif item.get("code"):
             dropped.append(str(item.get("code")))
     intro = str(raw.get("intro", ""))[:1200]
+    new_total = sum(checks.credits_of(cd["code"]) for cd in cards
+                    if cd["code"] not in student.completed and cd["code"] not in student.in_progress)
+    allowed = {new_total, checks.current_load(student)["total_credits"]} | {checks.credits_of(cd["code"]) for cd in cards}
+    cleaned = _clean_intro(intro, allowed)
+    if re.search(r"\b207\b", intro) and re.search(r"\b208\b", intro) and cleaned != intro and MATH_RULE not in cleaned:
+        cleaned = (cleaned + " " + MATH_RULE).strip()
+    intro = cleaned or "Here are courses to consider."
     if dropped:
         intro += f" (Removed {', '.join(dropped)}: not in our verified course data.)"
     follow = [str(f)[:120] for f in (raw.get("follow") or []) if f][:3]
-    return {"title": str(raw.get("title", "Here's what I found."))[:200], "intro": intro, "cards": cards,
+    title = str(raw.get("title", "Here's what I found."))[:200]
+    if not checks.target_has_sections(student) and student.target_quarter:
+        title = title.replace(checks.SECTIONS_QUARTER, student.target_quarter)
+    return {"title": title, "intro": intro, "cards": cards,
             "follow": follow, "source": source,
             "disclaimer": "Demo prototype. Confirm requirements in DARS/MyPlan and with an ECE adviser."}
 
@@ -207,12 +254,27 @@ def chat(req: ChatRequest, request: Request):
     reply["placement"] = {"done": context["placement_status"]["done_count"], "total": context["placement_status"]["total"]}
     new_cards = [cd for cd in reply["cards"] if cd["code"] not in s.completed and cd["code"] not in s.in_progress]
     total = sum(checks.credits_of(cd["code"]) for cd in new_cards)
-    reply["total_credits"] = total
-    picked = checks.pick_sections([cd["code"] for cd in new_cards], checks.wants_no_friday(req.preferences, req.message))
-    reply["sections_plan"] = {"quarter": checks.SECTIONS_QUARTER,
-                              "suggested": {c: checks.section_text(x) for c, x in picked["assignment"].items()},
-                              "time_conflict": picked["conflict"], "friday_free": picked["friday_ok"],
-                              "no_section_data": picked["no_sections"]}
+    reply["total_credits"] = total            # suggested courses only (not yet in the student's plan)
+    reply["current_credits"] = checks.current_load(s)["total_credits"]
+    reply["target_quarter"] = s.target_quarter or checks.SECTIONS_QUARTER
+    no_friday = checks.wants_no_friday(req.preferences, req.message)
+    if checks.target_has_sections(s):
+        picked = checks.pick_sections([cd["code"] for cd in new_cards], no_friday)
+        reply["sections_plan"] = {"quarter": checks.SECTIONS_QUARTER,
+                                  "suggested": {c: checks.section_text(x) for c, x in picked["assignment"].items()},
+                                  "time_conflict": picked["conflict"], "friday_free": picked["friday_ok"],
+                                  "no_section_data": picked["no_sections"]}
+        stuck = checks.friday_only([cd["code"] for cd in new_cards])
+        if no_friday and stuck:
+            reply["constraint_notice"] = {
+                "text": (f"Every {checks.SECTIONS_QUARTER} section of {', '.join(stuck)} meets on Friday, "
+                         "so this suggestion can't keep Fridays free. Which would you rather change?"),
+                "options": ["Friday classes are OK for required courses",
+                            "Only suggest courses with no Friday classes"]}
+    else:
+        reply["sections_plan"] = None
+        reply["quarter_notice"] = (f"Section times are only available for {checks.SECTIONS_QUARTER}. For {s.target_quarter}, "
+                                   "this is sequencing advice only; check MyPlan for that quarter's sections.")
     if new_cards and total > s.target_credits + 2:
         reply["workload_warning"] = (f"These courses add up to {total} credits, more than your ~{s.target_credits}-credit "
                                      "target. Pick the ones that matter most for placement.")

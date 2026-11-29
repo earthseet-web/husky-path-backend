@@ -57,7 +57,28 @@ def test_minimum_grade_enforced():
 
 def test_missing_grade_is_flagged_not_blocked():
     r = checks.prereq_status("MATH 125", student({"completed": "MATH 124"}))
-    assert r["status"] == "met" and any("grade not provided" in n for n in r["notes"])
+    assert r["status"] == "met" and r["grade_check"] == [{"code": "MATH 124", "min_grade": 2.0, "why": "no grade entered"}]
+
+
+def test_known_grade_needs_no_check():
+    assert checks.prereq_status("MATH 125", student({"completed": "MATH 124 3.0"}))["grade_check"] == []
+
+
+def test_in_progress_grade_check_says_taking_now():
+    r = checks.prereq_status("MATH 126", student({"completed": "MATH 124 3.5", "in_progress": "MATH 125"}))
+    assert r["status"] == "met" and r["grade_check"][0]["why"] == "you're taking it now"
+
+
+def test_ap_credit_plus_retake_counts_in_current_load():
+    s = student({"completed": "MATH 124, MATH 125", "in_progress": "ENGL 131, GEN ST 199, MATH 125, CSE 121, ENGR 101"})
+    load = checks.current_load(s)
+    assert [c["code"] for c in load["courses"]] == ["ENGL 131", "GEN ST 199", "MATH 125", "CSE 121", "ENGR 101"]
+    assert load["total_credits"] == 16 and load["credits_unknown"] == []
+
+
+def test_spring_target_has_no_sections():
+    assert not checks.target_has_sections(student({"quarter": "Spring 2027"}))
+    assert checks.target_has_sections(student({"quarter": "Winter 2027"}))
 
 
 def test_unknown_course():

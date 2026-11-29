@@ -41,3 +41,12 @@ table.sections td a{font-size:11px;margin-left:6px}
 .pick-chip i{font-style:normal;font-weight:500;font-size:11px}
 .pick-chip[data-state=done],.pick-chip[data-state=done]:hover{background:#4b2e83;border-color:#4b2e83;color:#fff}
 .pick-chip[data-state=now],.pick-chip[data-state=now]:hover{background:#fff6dc;border-color:#e7c55b;color:#6b5210}
+
+/* Scope note, credit totals and constraint notice */
+.scope-note{font-size:11px;color:#6e687e;background:#f6f1ff;border:1px solid #e6dcf6;border-radius:8px;padding:8px 10px;margin:10px 0 0;line-height:1.55}
+.scope-note b{color:#4b2e83;font-size:11px}
+.credit-line{font-size:11px;color:#514c61;background:#f7f5fa;border-radius:8px;padding:8px 10px;margin:8px 0}
+.credit-line b{font-size:11px;color:#2d2640}
+.constraint-notice{border:1px solid #e7c55b;background:#fff9e8;border-radius:10px;padding:10px 12px;margin:8px 0}
+.constraint-notice b{font-size:11px;color:#6b5210;display:block;line-height:1.5}
+.constraint-notice button{border:1px solid #e0c36a;background:#fff;color:#6b5210;border-radius:15px;padding:6px 10px;margin:8px 6px 0 0;font:600 10px 'DM Sans',sans-serif;cursor:pointer}

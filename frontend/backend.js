@@ -67,6 +67,10 @@
   const isStaff = name => !name || /^(staff|tba)$/i.test(name.trim());
   const rmpLink = name => isStaff(name) ? '' : `<a href="${RMP}${encodeURIComponent(name.split(',')[0].trim())}" target="_blank" rel="noopener noreferrer">Rate My Professors ↗</a>`;
   const chosen = {};   // course code -> chosen section letter
+  // Section times exist for Winter 2027 only; for any other target quarter we never draw or quote them.
+  const SECTION_QUARTER = 'Winter 2027';
+  const hasSectionTimes = () => (studentProfile.quarter || SECTION_QUARTER) === SECTION_QUARTER;
+  const noTimesText = () => `No ${studentProfile.quarter} section times in our data (we only have ${SECTION_QUARTER}) · check MyPlan`;
   const noFriday = () => prefs.some(p => /friday/i.test(p));
 
   function setSection(c, letter) {
@@ -77,7 +81,7 @@
 
   // Pick a section that doesn't overlap anything already in the plan (and avoids Friday if preferred).
   function autoPick(c) {
-    if (!c.sections || !c.sections.length) { c.lecture = null; return; }
+    if (!c.sections || !c.sections.length || !hasSectionTimes()) { c.lecture = null; return; }
     if (chosen[c.code]) return setSection(c, chosen[c.code]);
     const others = plan.filter(code => code !== c.code).map(course).filter(Boolean).flatMap(meetings);
     const clash = x => others.some(m => m.days.some(d => x.days.includes(d)) && x.start < m.e && m.s < x.end);
@@ -92,7 +96,7 @@
       reqLabel: card.reqLabel, reason: card.reason, description: card.description, prereq: card.prereq_text,
       url: card.url, offered: card.offered, sections: card.sections || [], lecture: null, quiz: null, tags: [], real: true
     };
-    if (chosen[real.code]) setSection(real, chosen[real.code]);
+    if (chosen[real.code] && hasSectionTimes()) setSection(real, chosen[real.code]);
     const i = D.courses.findIndex(c => c.code === card.code);
     if (i >= 0) D.courses[i] = real; else D.courses.push(real);
   }
@@ -102,7 +106,8 @@
     const c = course(card.code);
     if (!c || !c.real) return prevCard(card);
     const inPlan = plan.includes(c.code);
-    const when = c.sections.length ? `Winter 2027 · ${c.sections.length} section${c.sections.length > 1 ? 's' : ''}`
+    const when = !hasSectionTimes() ? `${studentProfile.quarter}: no section times yet`
+      : c.sections.length ? `Winter 2027 · ${c.sections.length} section${c.sections.length > 1 ? 's' : ''}`
       : c.offered ? `Usually ${quarters(c.offered)}` : 'Quarters: check MyPlan';
     return `<article class="recommendation real-course"><div class="rec-top"><b>${esc(c.code)} · ${esc(c.title)}</b><small>${esc(c.creditsText)} credits</small></div>
       <p class="rec-why">${esc(card.reason || c.reason || '')}</p>
@@ -141,7 +146,15 @@
       : `AI is offline, so this answer comes from rule checks on UW catalog data. ${r.disclaimer}`;
     const generic = hasCourses() ? ''
       : '<p class="advisor-caveat">I don\'t know your courses yet, so this is general advice for a new student. <button type="button" class="inline-link" data-open-profile>Add your courses</button> for a personal plan.</p>';
+    const fresh = r.cards.filter(c => !(c.warns || []).some(w => /already completed|taking this now/.test(w)));
+    const credits = fresh.length
+      ? `<p class="credit-line"><b>Suggested: ${r.total_credits} credits</b> (${fresh.length} course${fresh.length > 1 ? 's' : ''}, not in your plan until you click Add to plan)`
+        + (r.current_credits ? ` · You're taking ${r.current_credits} credits now` : '') + '</p>' : '';
+    const notice = r.constraint_notice
+      ? `<div class="constraint-notice"><b>⚠ ${esc(r.constraint_notice.text)}</b><div><button data-constraint="relax">${esc(r.constraint_notice.options[0])}</button><button data-constraint="keep">${esc(r.constraint_notice.options[1])}</button></div></div>` : '';
     return generic + `<b>${esc(r.title)}</b><p class="answer-intro">${esc(r.intro)}</p>`
+      + (r.quarter_notice ? `<p class="advisor-caveat">ℹ ${esc(r.quarter_notice)}</p>` : '')
+      + notice + credits
       + (r.workload_warning ? `<p class="advisor-caveat">⚠ ${esc(r.workload_warning)}</p>` : '')
       + r.cards.map(c => cardHTML({ code: c.code, reason: c.reason, fits: c.fits, warns: c.warns })).join('')
       + `<p class="source-line">${esc(source)}</p>` + followHTML('Ask a follow-up:', r.follow);
@@ -170,6 +183,18 @@
     });
   };
 
+  // The student chooses which constraint to change when the catalog can't satisfy "No Friday classes".
+  document.addEventListener('click', event => {
+    const b = event.target.closest('[data-constraint]'); if (!b) return;
+    if (b.dataset.constraint === 'relax') {
+      prefs = prefs.filter(p => !/friday/i.test(p));
+      renderPrefs();
+      send('Plan my quarter again. Friday classes are OK for required courses.');
+    } else {
+      send('Only suggest courses that have a section with no Friday classes.');
+    }
+  });
+
   /* ---------- course details ---------- */
   const prevOpenCourse = openCourse;
   openCourse = function (code) {
@@ -195,7 +220,7 @@
       if (c.real) autoPick(c);
       const sections = c.real
         ? (c.lecture ? sectionLine('lec', c.lecture) + (c.sections.length > 1 ? `<button class="switch-section" data-switch="${esc(c.code)}">Switch section (${c.sections.length} options)</button>` : '')
-          : '<div class="sect none">No Winter 2027 section in our data · check the Time Schedule</div>')
+          : `<div class="sect none">${hasSectionTimes() ? 'No Winter 2027 section in our data · check the Time Schedule' : esc(noTimesText())}</div>`)
         : sectionLine('lec', c.lecture) + (c.quiz ? sectionLine('quiz', c.quiz) : '<div class="sect none">No quiz/discussion section (sample)</div>');
       return `<div class="plan-course"><div class="plan-item"><b>${esc(c.code)}</b><span>${esc(c.creditsText || c.credits)} cr</span><button data-details="${esc(c.code)}">View details</button><button data-remove="${esc(c.code)}" aria-label="Remove ${esc(c.code)}">×</button></div>${sections}</div>`;
     }).join('');
@@ -216,10 +241,12 @@
       const small = item.querySelector('small');
       if (small) small.textContent = c.lecture
         ? `${c.creditsText} credits · Winter 2027 section ${c.lecture.id} · ${c.lecture.time} · SLN ${c.lecture.sln}`
-        : `${c.creditsText} credits · no Winter 2027 section in our data, check the Time Schedule`;
+        : `${c.creditsText} credits · ${hasSectionTimes() ? 'no Winter 2027 section in our data, check the Time Schedule' : noTimesText()}`;
       if (!c.lecture) item.querySelector('.rmp-strip')?.remove();
     });
-    if (realInPlan.length) $('scheduleAlerts').insertAdjacentHTML('beforeend',
+    if (realInPlan.length && !hasSectionTimes()) $('scheduleAlerts').insertAdjacentHTML('beforeend',
+      `<div class="calendar-note">Your target quarter is ${esc(studentProfile.quarter)}. Section times are only available for ${SECTION_QUARTER}, so courses aren't drawn on the calendar. Use this list for sequencing and check MyPlan for times.</div>`);
+    else if (realInPlan.length) $('scheduleAlerts').insertAdjacentHTML('beforeend',
       `<div class="calendar-note">${realInPlan.map(c => esc(c.code)).join(', ')} ${realInPlan.length === 1 ? 'is a' : 'are'} course${realInPlan.length === 1 ? '' : 's'} with no Winter 2027 section in our data, so ${realInPlan.length === 1 ? 'it isn\'t' : 'they aren\'t'} drawn on the calendar.</div>`);
   };
 
@@ -260,6 +287,12 @@
   const STATUS = { done: 'Done', in_progress: 'In progress', partial: 'Partly done', missing: 'Still needed', not_tracked: 'Check DARS' };
   const itemRow = i => `<li class="req-${i.status}"><span class="req-icon">${ICON[i.status] || '○'}</span><b>${esc(i.label)}</b> <small>${STATUS[i.status] || ''}${i.detail ? ' · ' + esc(i.detail) : ''}</small></li>`;
 
+  // "0 of 4 done · 1 in progress or partly done" so the summary matches the item statuses below it
+  const countText = items => {
+    const done = items.filter(i => i.status === 'done').length;
+    const going = items.filter(i => i.status === 'in_progress' || i.status === 'partial').length;
+    return `${done} of ${items.length} done` + (going ? ` · ${going} in progress or partly done` : '');
+  };
   async function openDegreeReal() {
     openModal('<span class="eyebrow">DEGREE PROGRESS</span><h2 id="modalTitle">Checking ECE requirements…</h2>', true);
     try {
@@ -268,12 +301,11 @@
       if (!res.ok) throw new Error();
       const d = await res.json(), p = d.placement;
       const groups = d.graduation.map(g => {
-        const done = g.items.filter(i => i.status === 'done').length;
-        return `<details ${g.items.some(i => i.status === 'missing' || i.status === 'partial') ? 'open' : ''}><summary><b>${esc(g.group)}</b><span>${done} of ${g.items.length} done</span></summary><ul class="req-list">${g.items.map(itemRow).join('')}</ul></details>`;
+        return `<details ${g.items.some(i => i.status === 'missing' || i.status === 'partial') ? 'open' : ''}><summary><b>${esc(g.group)}</b><span>${countText(g.items)}</span></summary><ul class="req-list">${g.items.map(itemRow).join('')}</ul></details>`;
       }).join('');
       $('modalBody').innerHTML = `<span class="eyebrow">DEGREE PROGRESS · ESTIMATE</span><h2 id="modalTitle">B.S. Electrical &amp; Computer Engineering</h2>
         <p class="sample-banner">Calculated from the courses in your profile against UW ECE requirements (Autumn 2025+ rules). This is a planning estimate, not your DARS audit. Confirm with an ECE adviser.</p>
-        <details open><summary><b>${esc(p.label)}</b><span>${p.done} of ${p.total} done · ${esc(p.deadline)}</span></summary><ul class="req-list">${p.items.map(itemRow).join('')}</ul><p class="disclaimer">${esc(p.note)}</p></details>
+        <details open><summary><b>${esc(p.label)}</b><span>${countText(p.items)} · ${esc(p.deadline)}</span></summary><ul class="req-list">${p.items.map(itemRow).join('')}</ul><p class="disclaimer">${esc(p.note)}</p></details>
         ${groups}`;
     } catch {
       $('modalBody').innerHTML = '<span class="eyebrow">DEGREE PROGRESS</span><h2 id="modalTitle">Backend not reachable</h2><p class="detail-text">Start the Husky Path backend to see ECE progress. The fictional sample audit is shown instead.</p><button class="primary" id="showSampleAudit">Show sample audit</button>';
@@ -355,6 +387,11 @@
   $('confirmTranscript').addEventListener('click', refreshPicker);   // after a transcript import fills the boxes
   const syncBeforePicker = syncProfile;
   syncProfile = function () { syncBeforePicker(); refreshPicker(); };
+  // After Save profile: replace the import's "click Save profile" reminder and redraw the plan for the new quarter.
+  $('studentForm').addEventListener('submit', () => {
+    if (/Save profile/.test($('importStatus').textContent)) $('importStatus').textContent = '✓ Imported courses are saved to your profile.';
+    renderPlan();
+  });
 
   syncProfile(); renderPrefs(); renderPlan();
 })();

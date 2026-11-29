@@ -56,6 +56,7 @@ class Student:
     target_credits: int = 15
     in_major: bool = False  # admitted/placed into ECE (otherwise: working toward placement)
     target_quarter: str | None = None
+    taking_now: list[str] = field(default_factory=list)  # every in-progress course as entered, repeats included
 
     def has(self, code: str, min_grade: float | None = None, include_in_progress: bool = False) -> bool:
         if code in self.completed:
@@ -94,7 +95,8 @@ def student_from_profile(profile: dict | None) -> Student:
     s = Student()
     for code, grade in _parse_course_list(profile.get("completed")):
         s.completed[code] = grade
-    s.in_progress = {c for c, _ in _parse_course_list(profile.get("in_progress"))} - set(s.completed)
+    s.taking_now = list(dict.fromkeys(c for c, _ in _parse_course_list(profile.get("in_progress"))))
+    s.in_progress = set(s.taking_now) - set(s.completed)
     comp = profile.get("english_comp_done")
     s.english_comp_done = bool(comp) or "ENGL 131" in s.completed
     try:
@@ -142,15 +144,21 @@ def prereq_status(code: str, s: Student, planned: set[str] | None = None) -> dic
     for c in s.in_progress:
         future.completed.setdefault(c, None)
 
-    missing, notes = [], []
+    missing, notes, grade_check = [], [], []
     for group in course["prereq"]:
-        if any(_option_met(o, future, planned, group["concurrent_ok"], group["min_grade"]) for o in group["any_of"]):
-            # Met. Flag grades we couldn't verify.
+        met_options = [o for o in group["any_of"] if _option_met(o, future, planned, group["concurrent_ok"], group["min_grade"])]
+        if met_options:
+            # Met on paper. If a minimum grade applies and we don't know the grade, it still needs checking,
+            # unless another option in the group is met with a known, high-enough grade.
             if group["min_grade"]:
-                for o in group["any_of"]:
-                    for c in (o if isinstance(o, list) else [o]):
-                        if future.grade_unknown(c):
-                            notes.append(f"Needs a minimum grade of {group['min_grade']} in {c}; grade not provided.")
+                def verified(o):
+                    return all(future.completed.get(c) is not None for c in (o if isinstance(o, list) else [o]))
+                if not any(verified(o) for o in met_options):
+                    for o in met_options[:1]:
+                        for c in (o if isinstance(o, list) else [o]):
+                            if future.grade_unknown(c):
+                                why = "you're taking it now" if c in s.taking_now else "no grade entered"
+                                grade_check.append({"code": c, "min_grade": group["min_grade"], "why": why})
             continue
         text = " or ".join(_option_text(o) for o in group["any_of"])
         if group["min_grade"]:
@@ -166,8 +174,13 @@ def prereq_status(code: str, s: Student, planned: set[str] | None = None) -> dic
     if course.get("notes"):
         notes.append(course["notes"])
     status = "no_prereqs" if not course["prereq"] else ("met" if not missing else "not_met")
-    return {"code": code, "status": status, "missing": missing, "notes": notes,
+    return {"code": code, "status": status, "missing": missing, "notes": notes, "grade_check": grade_check,
             "prereq_text": course["prereq_text"]}
+
+
+def grade_check_text(items: list[dict]) -> str:
+    """'MATH 125 needs 2.0 or higher (you're taking it now)'"""
+    return "; ".join(f"{i['code']} needs {i['min_grade']} or higher ({i['why']})" for i in items)
 
 
 # ---------------------------------------------------------------- requirements
@@ -384,9 +397,29 @@ def eligible_electives(s: Student, limit: int = 25) -> list[dict]:
     return out[:limit]
 
 
+# First-year courses outside the ECE dataset that students commonly list.
+EXTRA_CREDITS = {"ENGL 131": 5, "GEN ST 199": 1, "ENGL 111": 5, "ENGL 121": 5, "COM 101": 5}
+
+
 def credits_of(code: str) -> int:
     c = COURSES.get(code)
-    return int(c["credits"]) if c else 0
+    return int(c["credits"]) if c else EXTRA_CREDITS.get(code, 0)
+
+
+def current_load(s: Student) -> dict:
+    """What the student is taking this quarter, with credits added up by code (repeats included)."""
+    courses = [{"code": c, "credits": credits_of(c)} for c in s.taking_now]
+    return {"courses": courses, "total_credits": sum(x["credits"] for x in courses),
+            "credits_unknown": [x["code"] for x in courses if not x["credits"]]}
+
+
+def target_has_sections(s: Student) -> bool:
+    return (s.target_quarter or SECTIONS_QUARTER) == SECTIONS_QUARTER
+
+
+def friday_only(codes: list[str]) -> list[str]:
+    """Courses whose every Winter section meets on Friday."""
+    return [c for c in codes if sections_for(c) and all("F" in x["days"] for x in sections_for(c))]
 
 
 def check_plan(s: Student, planned: list[str]) -> dict:

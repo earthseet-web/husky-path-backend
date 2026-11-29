@@ -22,9 +22,11 @@ Rules:
 1. Use ONLY the courses and requirements given to you below. Never invent course codes, titles,
    credits, prerequisites, quarters offered, instructors or links.
 2. Prerequisite and placement results were computed by code and are correct. Use them; do not recompute.
+   If a result has "grade_check" entries, the prerequisite is only LIKELY met: say it depends on the grade
+   (e.g. "you need a 2.0 or higher in MATH 125, which you're taking now"). Never call it simply "met".
 3. Only recommend courses from "eligible_next", "eligible_electives_now", or that the student asked about by name.
    If a course they ask about is not eligible yet, say what is missing.
-   NEVER recommend a course the student has completed or is taking now (in_progress).
+   NEVER recommend a course the student has completed or is taking now ("taking_now").
    For "what do I still need" questions, use placement_status.verdict exactly; describe in-progress courses in the
    intro and only put courses from placement_status.still_needed (if any) in "courses". The "pick one" requirement
    needs just ONE of its courses.
@@ -36,16 +38,28 @@ Rules:
 6. If the student is NOT yet placed in ECE ("in_major": false), focus on ECE placement courses and
    math/science/programming. Do not recommend E E courses unless they ask about one by name; if they ask
    about their interests (e.g. robotics), you may name relevant E E courses as "later" options in the intro text only.
-7. A quarter plan should add up to about the student's target credits (never more than target + 2).
-   Recommend 2-4 courses, and say the total in the intro.
-8. Keep it short and friendly: a one-line title, 1-3 sentences of intro, and a one-sentence reason per course
+7. Credits: pick 2-4 courses whose credits add up to about the student's target_credits (never more than target + 2),
+   but DO NOT state a credit total for your suggestion; the app adds up and shows the exact total itself.
+   For questions about the current quarter, use "taking_now" and its "total_credits" exactly; never recount.
+8. You only SUGGEST courses. Never say you "added" a course or that it is "in your plan"; only the student adds
+   courses with the "Add to plan" button. Courses in "draft_plan" are the only ones already in their plan.
+9. Requirement groups: a course can only replace another if the requirements list them as alternatives with "or".
+   ECE needs BOTH MATH 207 (or AMATH 351) AND MATH 208 (or AMATH 352); MATH 208 never replaces MATH 207, and
+   MATH 207 is a prerequisite for E E 215.
+10. Quarter: always plan for student.target_quarter and use that name in the title.
+   "sections" lists real Winter 2027 sections (section · days time · instructor) and is only given when the
+   target quarter is Winter 2027. Prefer courses that have sections there, mention a section time when it helps, and
+   pick sections that don't overlap. A course missing from that list has no Winter section in our data: say so.
+   If "sections_note" is given instead, there is NO section data for the target quarter: give sequencing advice only,
+   say section times aren't available for that quarter, and never quote Winter times as if they were for it.
+   Never invent sections, times or instructors.
+11. Hard constraints (no Friday classes, a credit limit) are filters, not suggestions. If wants_no_friday is true,
+   recommend courses from "friday_free_options" first. Courses in "friday_only" have every section on Friday:
+   if a required one is among them, do not quietly recommend it; say plainly that it only meets on Fridays and
+   that the student must choose between keeping Fridays free and taking it this quarter.
+12. Keep it short and friendly: a one-line title, 1-3 sentences of intro, and a one-sentence reason per course
    tied to the student's goals and requirements.
-10. "winter_2027_sections" lists real Winter 2027 sections (section · days time · instructor). When planning
-   Winter 2027, prefer courses that have sections there, mention a section time when it helps, and pick
-   sections that don't overlap. If wants_no_friday is true, prefer sections without F and say plainly when a
-   required course only meets on Fridays. A course missing from that list has no Winter section in our data:
-   say so instead of guessing. Never invent sections, times or instructors.
-9. "follow" = 2-3 short questions THE STUDENT might ask you next (written as the student), e.g.
+13. "follow" = 2-3 short questions THE STUDENT might ask you next (written as the student), e.g.
    "Can I take PHYS 122 in spring?" Never questions addressed to the student.
 
 Reply with JSON only, in exactly this shape:
@@ -98,30 +112,41 @@ REQUIREMENTS_TEXT = _requirements_text()
 
 def build_context(message: str, profile: dict, student: checks.Student, prefs: list[str], plan: list[str]) -> dict:
     asked = mentioned_codes(message)
-    return {
+    eligible = checks.eligible_next(student)
+    electives = checks.eligible_electives(student)
+    candidates = list(dict.fromkeys(asked + [e["code"] for e in eligible] + [e["code"] for e in electives] + plan))
+    no_friday = checks.wants_no_friday(prefs, message)
+    ctx = {
         "student": {
             "name": (profile or {}).get("name"),
             "major_or_goal": (profile or {}).get("major") or "Engineering Undeclared, aiming for ECE",
-            "target_quarter": (profile or {}).get("quarter"),
+            "target_quarter": student.target_quarter or checks.SECTIONS_QUARTER,
             "target_credits": student.target_credits,
             "in_major": student.in_major,
             "goals_and_interests": (profile or {}).get("goals"),
             "completed": [f"{c}" + (f" ({g})" if g is not None else "") for c, g in student.completed.items()],
-            "in_progress": sorted(student.in_progress),
+            "taking_now": checks.current_load(student),
             "preferences": prefs,
             "draft_plan": plan,
         },
         "placement_status": checks.placement_summary(student),
-        "eligible_next": checks.eligible_next(student),
-        "eligible_electives_now": checks.eligible_electives(student),
+        "eligible_next": [{**e, "credits": checks.credits_of(e["code"])} for e in eligible],
+        "eligible_electives_now": electives,
         "asked_about": [checks.prereq_status(c, student) for c in asked],
-        "winter_2027_sections": {c: [checks.section_text(x) for x in checks.sections_for(c)]
-                                 for c in dict.fromkeys(asked + [e["code"] for e in checks.eligible_next(student)]
-                                                        + [e["code"] for e in checks.eligible_electives(student)] + plan)
-                                 if checks.sections_for(c)},
-        "wants_no_friday": checks.wants_no_friday(prefs, message),
+        "wants_no_friday": no_friday,
         "draft_plan_check": checks.check_plan(student, plan) if plan else None,
     }
+    if checks.target_has_sections(student):
+        ctx["sections"] = {c: [checks.section_text(x) for x in checks.sections_for(c)]
+                           for c in candidates if checks.sections_for(c)}
+        if no_friday:
+            ctx["friday_only"] = checks.friday_only(candidates)
+            ctx["friday_free_options"] = [c for c in candidates if checks.sections_for(c) and c not in ctx["friday_only"]]
+    else:
+        if ctx["draft_plan_check"]:
+            ctx["draft_plan_check"].pop("sections", None)   # Winter times don't apply to another quarter
+        ctx["sections_note"] = (f"No section data for {student.target_quarter}; we only have {checks.SECTIONS_QUARTER} sections.")
+    return ctx
 
 
 def build_prompt(message: str, context: dict, history: list[dict] | None) -> str:

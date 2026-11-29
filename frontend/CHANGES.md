@@ -44,3 +44,13 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
 
 - `taste.css` was referenced by `index.html` but never uploaded; the reference was removed on 2026-11-28.
 - Transcript import still needs internet for PDFs (it loads a PDF reader from a CDN); pasted text works offline.
+
+## Nov 29 fixes from the testing report
+- Course cards: "Prerequisites likely met, but needs a grade check" when a minimum grade can't be verified (no more green "met" next to a grade warning).
+- Credits are added up by code: "Suggested: X credits (not in your plan until you click Add to plan) · You're taking Y credits now". In-progress repeats (e.g. MATH 125 also held as AP credit) and GEN ST 199 / ENGL 131 now count.
+- AI wording safety net: sentences with a credit total the code didn't compute, or claiming MATH 208 replaces MATH 207, are removed; "I've added" becomes "I suggest adding".
+- Target quarter other than Winter 2027: no section times are quoted, drawn or used; the reply, cards, plan and calendar say so.
+- No Friday classes: when every section of a suggested course meets on Friday, the reply asks which constraint to change (two buttons).
+- Degree progress summaries count "in progress or partly done" items.
+- Transcript import message updates after Save profile.
+- Scope note (ECE only; Winter 2027 section times) on the welcome message and the My Courses page.
