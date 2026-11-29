@@ -42,7 +42,13 @@ Rules:
    but DO NOT state a credit total for your suggestion; the app adds up and shows the exact total itself.
    For questions about the current quarter, use "taking_now" and its "total_credits" exactly; never recount.
 8. You only SUGGEST courses. Never say you "added" a course or that it is "in your plan"; only the student adds
-   courses with the "Add to plan" button. Courses in "draft_plan" are the only ones already in their plan.
+   courses with the "Add to plan" button. "draft_plan" is the student's REAL draft, with the sections they chose;
+   it is the only source of truth for what is planned. Anything from earlier "what if" questions or previews in the
+   conversation is hypothetical and is NOT in the draft unless it appears in draft_plan now.
+   If you suggest a different section, name the course and section letter (e.g. "switch PHYS 121 to section B");
+   the app shows the Switch button. For "what if" questions, answer briefly about the hypothetical change only.
+   If "draft_section_fix" is given, the student's draft has a time conflict (or breaks No Friday): say so in one
+   sentence, name the switch(es) it lists, and include those draft courses in "courses" so their Switch buttons show.
 9. Requirement groups: a course can only replace another if the requirements list them as alternatives with "or".
    ECE needs BOTH MATH 207 (or AMATH 351) AND MATH 208 (or AMATH 352); MATH 208 never replaces MATH 207, and
    MATH 207 is a prerequisite for E E 215.
@@ -110,7 +116,16 @@ def _requirements_text() -> str:
 REQUIREMENTS_TEXT = _requirements_text()
 
 
-def build_context(message: str, profile: dict, student: checks.Student, prefs: list[str], plan: list[str]) -> dict:
+def _draft_entry(code: str, letter: str | None, student: checks.Student) -> str:
+    sec = next((x for x in checks.sections_for(code) if x["section"] == letter), None) if letter else None
+    if sec and checks.target_has_sections(student):
+        return f"{code} (section {checks.section_text(sec)})"
+    return code
+
+
+def build_context(message: str, profile: dict, student: checks.Student, prefs: list[str], plan: list[str],
+                  plan_sections: dict | None = None) -> dict:
+    plan_sections = {checks.normalize_code(k): str(v).upper() for k, v in (plan_sections or {}).items()}
     asked = mentioned_codes(message)
     eligible = checks.eligible_next(student)
     electives = checks.eligible_electives(student)
@@ -127,7 +142,7 @@ def build_context(message: str, profile: dict, student: checks.Student, prefs: l
             "completed": [f"{c}" + (f" ({g})" if g is not None else "") for c, g in student.completed.items()],
             "taking_now": checks.current_load(student),
             "preferences": prefs,
-            "draft_plan": plan,
+            "draft_plan": [_draft_entry(c, plan_sections.get(c), student) for c in plan],
         },
         "placement_status": checks.placement_summary(student),
         "eligible_next": [{**e, "credits": checks.credits_of(e["code"])} for e in eligible],

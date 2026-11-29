@@ -338,3 +338,24 @@ def test_unknown_grade_is_needs_verification_in_compare():
     s = student({"completed": "MATH 124, MATH 125"})
     c = checks.compare_plans(s, [], ["MATH 126"])
     assert c["scenario"]["courses"][0]["prereq"] == "needs_verification"
+
+
+def test_pick_sections_avoids_draft_sections():
+    fixed = {"MATH 126": next(x for x in checks.sections_for("MATH 126") if x["section"] == "B")}
+    picked = checks.pick_sections(["PHYS 121"], False, fixed)
+    assert not picked["conflict"]
+    assert not checks._overlap(picked["assignment"]["PHYS 121"], fixed["MATH 126"])
+
+
+def test_chat_suggests_switch_for_conflicting_draft(monkeypatch):
+    from fastapi.testclient import TestClient
+    import ai, app
+    monkeypatch.setattr(ai, "call_model", lambda prompt: {"title": "t", "intro": "i",
+        "courses": [{"code": "MATH 126", "reason": "r"}, {"code": "PHYS 121", "reason": "r"}], "follow": []})
+    r = TestClient(app.app).post("/chat", json={"message": "fix my schedule",
+        "profile": {"completed": "MATH 124 3.5, MATH 125 3.2", "quarter": "Winter 2027"},
+        "plan": ["MATH 126", "PHYS 121"], "plan_sections": {"MATH 126": "B", "PHYS 121": "A"}}).json()
+    letters = r["sections_plan"]["letters"]
+    a = next(x for x in checks.sections_for("MATH 126") if x["section"] == letters["MATH 126"])
+    b = next(x for x in checks.sections_for("PHYS 121") if x["section"] == letters["PHYS 121"])
+    assert not checks._overlap(a, b) and letters != {"MATH 126": "B", "PHYS 121": "A"}

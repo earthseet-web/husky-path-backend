@@ -50,6 +50,7 @@ class ChatRequest(BaseModel):
     preferences: list[str] = []
     plan: list[str] = Field(default=[], description="Course codes in the student's draft for the target quarter")
     history: list[dict] = Field(default=[], description="Earlier turns: [{role: 'user'|'assistant', text: '...'}]")
+    plan_sections: dict[str, str] = Field(default={}, description="Section letter chosen for each draft course, e.g. {'MATH 126': 'A'}")
 
 
 class CheckRequest(BaseModel):
@@ -269,7 +270,25 @@ def chat(req: ChatRequest, request: Request):
     profile = req.profile.model_dump()
     s = checks.student_from_profile(profile)
     plan = [c for c in (checks.normalize_code(p) for p in req.plan) if c]
-    context = ai.build_context(req.message, profile, s, req.preferences, plan)
+    plan_codes = set(plan)
+    no_friday = checks.wants_no_friday(req.preferences, req.message)
+    fixed, draft_fix = {}, {}
+    if checks.target_has_sections(s):
+        for raw_code, letter in (req.plan_sections or {}).items():
+            code = checks.normalize_code(raw_code)
+            sec = next((x for x in checks.sections_for(code) if x["section"] == str(letter).upper()), None) if code else None
+            if sec and code in plan_codes:
+                fixed[code] = sec
+        # If the draft's own sections clash (or break No Friday), find section switches that fix it.
+        clash = any(checks._overlap(a, b) for i, a in enumerate(fixed.values()) for b in list(fixed.values())[i + 1:])
+        friday = no_friday and any("F" in x["days"] for x in fixed.values())
+        if clash or friday:
+            repick = checks.pick_sections(list(fixed), no_friday)
+            if not repick["conflict"]:
+                draft_fix = {c: x for c, x in repick["assignment"].items() if fixed.get(c, {}).get("section") != x["section"]}
+    context = ai.build_context(req.message, profile, s, req.preferences, plan, req.plan_sections)
+    if draft_fix:
+        context["draft_section_fix"] = {c: checks.section_text(x) for c, x in draft_fix.items()}
     started = time.monotonic()
     try:
         raw = ai.call_model(ai.build_prompt(req.message, context, req.history))
@@ -287,11 +306,12 @@ def chat(req: ChatRequest, request: Request):
     reply["total_credits"] = total            # suggested courses only (not yet in the student's plan)
     reply["current_credits"] = checks.current_load(s)["total_credits"]
     reply["target_quarter"] = s.target_quarter or checks.SECTIONS_QUARTER
-    no_friday = checks.wants_no_friday(req.preferences, req.message)
     if checks.target_has_sections(s):
-        picked = checks.pick_sections([cd["code"] for cd in new_cards], no_friday)
+        fixed = {**fixed, **draft_fix}
+        picked = checks.pick_sections([cd["code"] for cd in new_cards if cd["code"] not in plan_codes], no_friday, fixed)
         reply["sections_plan"] = {"quarter": checks.SECTIONS_QUARTER,
                                   "suggested": {c: checks.section_text(x) for c, x in picked["assignment"].items()},
+                                  "letters": {c: x["section"] for c, x in picked["assignment"].items()},
                                   "time_conflict": picked["conflict"], "friday_free": picked["friday_ok"],
                                   "no_section_data": picked["no_sections"]}
         stuck = checks.friday_only([cd["code"] for cd in new_cards])

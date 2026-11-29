@@ -60,3 +60,11 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
 - Undo for the most recent draft change (add, remove, section switch, alternative, applied scenario).
 - "See alternatives" on course cards and plan items: other sections (equivalent section), courses that meet the same requirement by the UW ECE "or" rules (requirement alternative), future options with unmet prerequisites, and a sequencing suggestion. Replace / Add as well / Try in a what-if plan. Backend: POST /alternatives.
 - "What if?" panel: current draft vs a temporary scenario; add/remove/switch sections, scenario-only No Friday and credit limit, change summary with requirement groups advanced or no longer advanced (POST /compare), Apply with confirmation + Undo, Start over, notice when the draft changed. Never modifies the draft until applied; nothing is registered.
+
+## Clearer planning actions (feedback round, Nov 29)
+- Three buttons by the plan and on My Schedule: **Fix a conflict** (with a count), **Find another section**, **Preview a what-if**.
+- Before → after line everywhere a change is offered, e.g. "Current: 10 credits, 1 conflict → After switching MATH 126: 10 credits, no conflicts".
+- Course cards: recommendation, status chips and ONE main action first (＋ Add course (section A) / Switch to section B / ✓ Already planned); prerequisites, instructors and catalog info behind "More details".
+- The "Suggested: …" line updates with the draft ("2 already planned · 1 not added yet").
+- "What if…" questions in the chat become a preview card (changes, before → after, ECE requirement effects) with Apply to draft… / Edit in What-if / Discard. Previews never touch the draft; Apply re-runs the change on the current draft after confirmation, with Undo.
+- The AI now receives the real draft with its chosen sections, and earlier previews are marked "not applied" in the history, so hypothetical sections don't leak into later answers. When the draft has a conflict, the reply offers Switch buttons for the fix.

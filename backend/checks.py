@@ -478,12 +478,14 @@ def wants_no_friday(prefs: list[str] | None, message: str = "") -> bool:
     return bool(re.search(r"no\s+friday|fridays?\s+(?:off|open|free)|keep\s+fridays", text, re.I))
 
 
-def pick_sections(codes: list[str], avoid_friday: bool = False) -> dict:
+def pick_sections(codes: list[str], avoid_friday: bool = False, fixed: dict | None = None) -> dict:
     """Choose one Winter section per course so nothing overlaps (and, if asked, nothing meets on Friday).
+    `fixed` = sections already chosen in the student's draft ({code: section}); new picks must avoid them.
 
     Returns {"assignment": {code: section}, "conflict": bool, "friday_ok": bool, "no_sections": [codes]}.
     """
-    with_sections = [c for c in codes if sections_for(c)]
+    fixed = fixed or {}
+    with_sections = [c for c in codes if sections_for(c) and c not in fixed]
     no_sections = [c for c in codes if not sections_for(c)]
 
     def search(i, chosen, friday_rule):
@@ -502,10 +504,10 @@ def pick_sections(codes: list[str], avoid_friday: bool = False) -> dict:
             del chosen[code]
         return None
 
-    best = search(0, {}, avoid_friday) if avoid_friday else None
+    best = search(0, dict(fixed), avoid_friday) if avoid_friday else None
     friday_ok = best is not None
     if best is None:
-        best = search(0, {}, False)
+        best = search(0, dict(fixed), False)
     conflict = best is None
     if conflict:   # no clean combination: show each course's first section so the clash is visible
         best = {c: sections_for(c)[0] for c in with_sections}

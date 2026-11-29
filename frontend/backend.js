@@ -101,21 +101,72 @@
     if (i >= 0) D.courses[i] = real; else D.courses.push(real);
   }
 
+  /* Course card: the recommendation and one next step first; everything else behind "More details". */
+  const secShortText = x => `${x.days.join('')} ${clock12(x.start)}–${clock12(x.end)} ${half(x.end)}`;
+  function cardStatus(warns) {
+    if (warns.some(w => /already completed|taking this now/i.test(w))) return 'taken';
+    if (warns.some(w => /^Prerequisites not met/.test(w))) return 'notmet';
+    if (warns.some(w => /needs a grade check/.test(w))) return 'verify';
+    return 'ok';
+  }
+  const STATUS_CHIP = { taken: ['muted', 'Already completed or in progress'], notmet: ['bad', 'Prerequisites not met yet'],
+    verify: ['warn', 'Prerequisite needs verification'], ok: ['ok', 'Prerequisites met'] };
+  // The part of a card that depends on the draft; redrawn whenever the draft changes.
+  function cardLive(code, sugg, status) {
+    const c = course(code); if (!c) return '';
+    const inPlan = plan.includes(code), times = hasSectionTimes();
+    const cur = inPlan && c.lecture ? (c.sections || []).find(x => x.section === c.lecture.id) : null;
+    const sug = times && sugg ? (c.sections || []).find(x => x.section === sugg) : null;
+    const [kind, text] = STATUS_CHIP[status] || STATUS_CHIP.ok;
+    const chips = [`<span class="chip chip-${kind}">${esc(text)}</span>`];
+    if (inPlan) chips.unshift('<span class="chip chip-planned">✓ Already planned</span>');
+    if (!times) chips.push(`<span class="chip chip-muted">No ${esc(studentProfile.quarter)} section times</span>`);
+    else if (cur) chips.push(`<span class="chip chip-muted">Your section ${esc(cur.section)} · ${esc(secShortText(cur))}</span>`);
+    else if (sug) chips.push(`<span class="chip chip-muted">Suggested section ${esc(sug.section)} · ${esc(secShortText(sug))}</span>`);
+    else if (!(c.sections || []).length) chips.push(`<span class="chip chip-muted">No ${SECTION_QUARTER} section in our data</span>`);
+    let main;
+    if (status === 'taken') main = '';
+    else if (inPlan && sug && cur && sug.section !== cur.section)
+      main = `<button class="act-primary" data-fix="${esc(code)}|${esc(sug.section)}">Switch to section ${esc(sug.section)}</button>`;
+    else if (inPlan) main = `<button class="act-link" data-remove="${esc(code)}">Remove from draft</button>`;
+    else if (sug) main = `<button class="act-primary" data-addsec="${esc(code)}|${esc(sug.section)}">＋ Add course (section ${esc(sug.section)})</button>`;
+    else main = `<button class="act-primary" data-add="${esc(code)}">＋ Add course</button>`;
+    return `<div class="rec-status">${chips.join('')}</div>
+      <div class="rec-actions"><span>${main}${status === 'taken' ? '' : `<button class="act-secondary" data-alts="${esc(code)}">Other options</button>`}</span></div>`;
+  }
   const prevCard = cardHTML;
   cardHTML = function (card) {
     const c = course(card.code);
     if (!c || !c.real) return prevCard(card);
-    const inPlan = plan.includes(c.code);
-    const when = !hasSectionTimes() ? `${studentProfile.quarter}: no section times yet`
-      : c.sections.length ? `Winter 2027 · ${c.sections.length} section${c.sections.length > 1 ? 's' : ''}`
-      : c.offered ? `Usually ${quarters(c.offered)}` : 'Quarters: check MyPlan';
-    return `<article class="recommendation real-course"><div class="rec-top"><b>${esc(c.code)} · ${esc(c.title)}</b><small>${esc(c.creditsText)} credits</small></div>
+    const warns = card.warns || [], status = cardStatus(warns);
+    const sectionsList = hasSectionTimes() && c.sections.length
+      ? `<li>${SECTION_QUARTER} sections: ${c.sections.map(x => `${esc(x.section)} · ${esc(secShortText(x))} · ${esc(x.instructor)}`).join('; ')}</li>` : '';
+    return `<article class="recommendation real-course" data-card="${esc(c.code)}" data-sugg="${esc(card.sugg || '')}" data-status="${status}">
+      <div class="rec-top"><b>${esc(c.code)} · ${esc(c.title)}</b><small>${esc(c.creditsText)} credits</small></div>
       <p class="rec-why">${esc(card.reason || c.reason || '')}</p>
-      <div class="rec-tags"><span>${esc(c.reqLabel)}</span><span>${esc(when)}</span></div>
-      <ul class="rec-notes"><li class="prereq">Prerequisites: ${esc(c.prereq)}</li>
-        ${(card.fits || []).map(f => `<li class="fit">✓ ${esc(f)}</li>`).join('')}${(card.warns || []).map(w => `<li class="warn">⚠ ${esc(w)}</li>`).join('')}</ul>
-      <div class="rec-actions"><span><button data-add="${esc(c.code)}">${inPlan ? '✓ Added to plan' : '＋ Add to plan'}</button><button data-details="${esc(c.code)}">View details</button></span><span class="source">UW catalog · verify in MyPlan</span></div></article>`;
+      <div class="rec-live">${cardLive(c.code, card.sugg, status)}</div>
+      <details class="rec-more"><summary>More details</summary><ul class="rec-notes">
+        <li>Counts toward: ${esc(c.reqLabel)}</li><li class="prereq">Prerequisites: ${esc(c.prereq)}</li>
+        ${(card.fits || []).filter(f => !/^Counts toward/.test(f)).map(f => `<li class="fit">✓ ${esc(f)}</li>`).join('')}${warns.map(w => `<li class="warn">⚠ ${esc(w)}</li>`).join('')}
+        ${sectionsList}<li>Usually offered: ${esc(quarters(c.offered) || 'not listed')} (catalog pattern, not confirmed)</li></ul>
+        <button class="act-link" data-details="${esc(c.code)}">Full course page</button> <span class="source">UW catalog · verify in MyPlan</span></details></article>`;
   };
+  // Keep every reply consistent with the draft: card actions, "Already planned", and the credit line.
+  function refreshReplies() {
+    document.querySelectorAll('.real-course[data-card]').forEach(el => {
+      const live = el.querySelector('.rec-live');
+      if (live) live.innerHTML = cardLive(el.dataset.card, el.dataset.sugg, el.dataset.status);
+    });
+    document.querySelectorAll('.credit-line[data-codes]').forEach(el => { el.innerHTML = creditLineText(el.dataset.codes.split(','), Number(el.dataset.now) || 0); });
+  }
+  function creditLineText(codes, now) {
+    const planned = codes.filter(c => plan.includes(c)), notYet = codes.filter(c => !plan.includes(c));
+    const cr = list => list.reduce((n, c) => n + (course(c)?.credits || 0), 0);
+    return `<b>Suggested: ${codes.length} course${codes.length > 1 ? 's' : ''} · ${cr(codes)} credits</b>`
+      + (planned.length ? ` · ${planned.length} already planned` : '')
+      + (notYet.length ? ` · ${notYet.length} not added yet (${cr(notYet)} credits)` : ' · all in your draft')
+      + (now ? ` · You're taking ${now} credits now` : '');
+  }
 
   /* ---------- chat: ask the backend, fall back to the scripted demo ---------- */
   const profilePayload = () => ({
@@ -127,7 +178,8 @@
   async function askBackend(text) {
     const res = await fetch(`${API}/chat`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, profile: profilePayload(), preferences: prefs, plan, history: history.slice(-6) })
+      body: JSON.stringify({ message: text, profile: profilePayload(), preferences: prefs, plan, history: history.slice(-6),
+        plan_sections: Object.fromEntries(plan.filter(c => chosen[c]).map(c => [c, chosen[c]])) })
     });
     if (res.status === 429 || res.status === 400) {   // over the per-visitor limit, or a bad question
       const err = new Error('limit'); err.detail = (await res.json().catch(() => ({}))).detail; throw err;
@@ -147,16 +199,17 @@
     const generic = hasCourses() ? ''
       : '<p class="advisor-caveat">I don\'t know your courses yet, so this is general advice for a new student. <button type="button" class="inline-link" data-open-profile>Add your courses</button> for a personal plan.</p>';
     const fresh = r.cards.filter(c => !(c.warns || []).some(w => /already completed|taking this now/.test(w)));
+    const freshCodes = fresh.map(c => c.code);
     const credits = fresh.length
-      ? `<p class="credit-line"><b>Suggested: ${r.total_credits} credits</b> (${fresh.length} course${fresh.length > 1 ? 's' : ''}, not in your plan until you click Add to plan)`
-        + (r.current_credits ? ` · You're taking ${r.current_credits} credits now` : '') + '</p>' : '';
+      ? `<p class="credit-line" data-codes="${esc(freshCodes.join(','))}" data-now="${r.current_credits || 0}">${creditLineText(freshCodes, r.current_credits || 0)}</p>` : '';
+    const letters = (r.sections_plan && r.sections_plan.letters) || {};
     const notice = r.constraint_notice
       ? `<div class="constraint-notice"><b>⚠ ${esc(r.constraint_notice.text)}</b><div><button data-constraint="relax">${esc(r.constraint_notice.options[0])}</button><button data-constraint="keep">${esc(r.constraint_notice.options[1])}</button></div></div>` : '';
     return generic + `<b>${esc(r.title)}</b><p class="answer-intro">${esc(r.intro)}</p>`
       + (r.quarter_notice ? `<p class="advisor-caveat">ℹ ${esc(r.quarter_notice)}</p>` : '')
       + notice + credits
       + (r.workload_warning ? `<p class="advisor-caveat">⚠ ${esc(r.workload_warning)}</p>` : '')
-      + r.cards.map(c => cardHTML({ code: c.code, reason: c.reason, fits: c.fits, warns: c.warns })).join('')
+      + r.cards.map(c => cardHTML({ code: c.code, reason: c.reason, fits: c.fits, warns: c.warns, sugg: letters[c.code] })).join('')
       + `<p class="source-line">${esc(source)}</p>` + followHTML('Ask a follow-up:', r.follow);
   }
 
@@ -209,7 +262,7 @@
         <p class="sample-banner">Winter 2027 sections from the UW Time Schedule, provided by our team. Confirm the SLN and seats in MyPlan before registering. Syllabi aren't part of this prototype.</p>`
         : `<p class="sample-banner">No Winter 2027 section in our data for this course. Check the UW Time Schedule or MyPlan. Syllabi aren't part of this prototype.</p>`}
       <p class="detail-text"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Open in the UW course catalog ↗</a></p>
-      <button class="primary" data-add="${esc(c.code)}">${plan.includes(c.code) ? '✓ Added to plan' : '＋ Add to plan'}</button>`, true);
+      ${plan.includes(c.code) ? '<p class="detail-text"><b>✓ Already planned</b> · in your draft</p>' : `<button class="primary" data-add="${esc(c.code)}">＋ Add course</button>`}`, true);
   };
 
   /* ---------- plan panel and weekly schedule ---------- */
@@ -219,7 +272,7 @@
       const c = course(code); if (!c) return '';
       if (c.real) autoPick(c);
       const sections = c.real
-        ? (c.lecture ? sectionLine('lec', c.lecture) + (c.sections.length > 1 ? `<button class="switch-section" data-switch="${esc(c.code)}">Switch section (${c.sections.length} options)</button>` : '')
+        ? (c.lecture ? sectionLine('lec', c.lecture) + (c.sections.length > 1 ? `<button class="switch-section" data-findsec="${esc(c.code)}">Change section (${c.sections.length} options)</button>` : '')
           : `<div class="sect none">${hasSectionTimes() ? 'No Winter 2027 section in our data · check the Time Schedule' : esc(noTimesText())}</div>`)
         : sectionLine('lec', c.lecture) + (c.quiz ? sectionLine('quiz', c.quiz) : '<div class="sect none">No quiz/discussion section (sample)</div>');
       return `<div class="plan-course"><div class="plan-item"><b>${esc(c.code)}</b><span>${esc(c.creditsText || c.credits)} cr</span><button data-details="${esc(c.code)}">View details</button><button data-remove="${esc(c.code)}" aria-label="Remove ${esc(c.code)}">×</button></div>${sections}</div>`;
@@ -227,7 +280,7 @@
     const conflicts = planConflicts(plan), total = plan.reduce((n, code) => n + (course(code)?.credits || 0), 0);
     $('planSummary').innerHTML = plan.length ? `<div class="plan-total">Draft total <b>${total} credits</b></div>`
       + conflicts.map(c => `<div class="conflict" role="alert"><b>⚠ Time conflict</b>${esc(c)}.</div>`).join('') : '';
-    document.querySelectorAll('[data-add]').forEach(b => { b.textContent = plan.includes(b.dataset.add) ? '✓ Added to plan' : '＋ Add to plan'; });
+    refreshReplies();
     renderTimetable();
   };
 
@@ -395,7 +448,7 @@
 
   // Shared with planner.js (alternatives and what-if planning).
   window.HPX = { API, chosen, setSection, autoPick, upsert, hasSectionTimes, timeText, profilePayload,
-    noFriday, SECTION_QUARTER, esc };
+    noFriday, SECTION_QUARTER, esc, refreshReplies, history };
 
   syncProfile(); renderPrefs(); renderPlan();
 })();
