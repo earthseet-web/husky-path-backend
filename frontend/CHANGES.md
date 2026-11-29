@@ -34,8 +34,9 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
   Courses with no Winter section in the data say so and aren't drawn on the calendar.
 - **Degree progress:** calculated by `POST /check` from the student's courses against UW ECE requirements,
   replacing the fictional Computer Science audit (still available if the backend is down).
-- **Starting student:** a fictional first-year Engineering Undeclared student aiming for ECE, unless the
-  student has already saved their own profile in the browser.
+- **Blank profile:** every visitor starts with no name or courses ("Add your profile") and is prompted to import a
+  transcript or type their courses. Answers before that are marked as general advice. Browsers that saved the old
+  fictional "Jordan Lee" sample are cleared once. The name field is optional.
 
 ## Known gaps
 

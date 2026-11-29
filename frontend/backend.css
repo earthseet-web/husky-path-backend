@@ -10,3 +10,7 @@
 .switch-section{margin:4px 0 0;border:0;background:none;color:#4b2e83;font:600 11px 'DM Sans',sans-serif;cursor:pointer;padding:2px 0}
 .switch-section:hover{text-decoration:underline}
 table.sections td a{font-size:11px;margin-left:6px}
+.profile-nudge{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin-top:14px;padding:10px 14px;border:1px dashed #c9bfdc;border-radius:14px;background:rgba(255,255,255,.9);font-size:13px;color:#5f5b6e;text-align:center}
+.profile-nudge[hidden]{display:none}
+.profile-nudge button,.inline-link{border:0;background:none;color:#4b2e83;font-weight:700;cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+.is-intro .profile-nudge{width:min(720px,100%);margin:16px auto 0}

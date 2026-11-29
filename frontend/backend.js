@@ -10,14 +10,18 @@
   const quarters = code => (code || '').match(/Sp|A|W|S/g)?.map(q => QUARTER[q]).join(', ') || '';
   const history = [];
 
-  /* ---------- ECE starting point (only when the student hasn't saved their own profile) ---------- */
+  /* ---------- every visitor starts with a blank profile and adds their own courses ---------- */
   Object.assign(defaultProfile, {
-    name: 'Jordan Lee', major: 'Engineering Undeclared, aiming for ECE', quarter: 'Winter 2027', credits: 15,
-    completed: 'MATH 124, CHEM 142, ENGR 101', in_progress: 'MATH 125, CSE 121, ENGL 131',
-    goals: 'Robotics and embedded systems'
+    name: '', major: '', quarter: 'Winter 2027', credits: 15, completed: '', in_progress: '', goals: ''
   });
   profileField.in_progress = 'studentInProgress';
+  try {   // browsers that saved the old fictional sample student start fresh
+    const saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
+    if (saved && saved.name === 'Jordan Lee') localStorage.removeItem(PROFILE_KEY);
+  } catch { /* storage blocked: nothing saved anyway */ }
   studentProfile = readProfile();
+  const hasCourses = () => Boolean((studentProfile.completed || '').trim() || (studentProfile.in_progress || '').trim());
+  const firstName = () => (studentProfile.name || '').trim().split(/\s+/)[0];
   prefs = ['~15 credits', 'Interested in robotics'];
   D.suggestedPrefs = ['No Friday classes', '~12 credits', 'Mornings preferred', 'In-person only', 'Interested in machine learning',
     'Interested in embedded systems', 'Interested in energy systems', 'Balance technical and writing-heavy courses'];
@@ -26,6 +30,30 @@
   syncProfile = function () {
     prevSync();
     $('topbarQuarter').textContent = `${studentProfile.quarter} · UW ECE catalog data`;
+    const name = (studentProfile.name || '').trim();
+    $('profileName').textContent = name || 'Add your profile';
+    $('profileInitial').textContent = (name[0] || '?').toUpperCase();
+    $('contextMajor').textContent = (studentProfile.major || '').trim() || 'No major added yet';
+    document.querySelector('.welcome .bubble b').textContent = name ? `Hi ${firstName()}! What would you like help with?` : 'Hi! What would you like help with?';
+    let nudge = document.querySelector('.profile-nudge');
+    if (!nudge) {
+      nudge = document.createElement('div');
+      nudge.className = 'profile-nudge';
+      nudge.innerHTML = '<span>Start by adding your courses so answers fit you: import your unofficial transcript or type what you\'ve taken.</span><button type="button" data-open-profile>Add my courses →</button>';
+      document.querySelector('.welcome .bubble').appendChild(nudge);
+    }
+    nudge.hidden = hasCourses();
+  };
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-open-profile]')) showView('profile');
+  });
+
+  const prevAdd = addMessage;   // user avatar shows the student's initial instead of a fixed "J"
+  addMessage = function (html, who) {
+    const el = prevAdd(html, who);
+    const av = el && el.querySelector('.user-avatar');
+    if (av) av.textContent = ((studentProfile.name || '').trim()[0] || '?').toUpperCase();
+    return el;
   };
 
   /* ---------- Winter 2027 sections (team data from the Time Schedule) ---------- */
@@ -111,7 +139,9 @@
     const source = r.source === 'ai'
       ? `Answered by AI from UW catalog data (${r.seconds}s). ${r.disclaimer}`
       : `AI is offline, so this answer comes from rule checks on UW catalog data. ${r.disclaimer}`;
-    return `<b>${esc(r.title)}</b><p class="answer-intro">${esc(r.intro)}</p>`
+    const generic = hasCourses() ? ''
+      : '<p class="advisor-caveat">I don\'t know your courses yet, so this is general advice for a new student. <button type="button" class="inline-link" data-open-profile>Add your courses</button> for a personal plan.</p>';
+    return generic + `<b>${esc(r.title)}</b><p class="answer-intro">${esc(r.intro)}</p>`
       + (r.workload_warning ? `<p class="advisor-caveat">⚠ ${esc(r.workload_warning)}</p>` : '')
       + r.cards.map(c => cardHTML({ code: c.code, reason: c.reason, fits: c.fits, warns: c.warns })).join('')
       + `<p class="source-line">${esc(source)}</p>` + followHTML('Ask a follow-up:', r.follow);
