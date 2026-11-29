@@ -42,5 +42,5 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
 
 ## Known gaps
 
-- `index.html` loads `taste.css`, which isn't in Adeline's repo (the browser shows a harmless 404).
+- `taste.css` was referenced by `index.html` but never uploaded; the reference was removed on 2026-11-28.
 - Transcript import still needs internet for PDFs (it loads a PDF reader from a CDN); pasted text works offline.
