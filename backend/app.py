@@ -229,6 +229,36 @@ def check(req: CheckRequest):
             "plan": checks.check_plan(s, req.plan) if req.plan else None}
 
 
+class AlternativesRequest(BaseModel):
+    profile: Profile = Profile()
+    code: str
+    plan: list[str] = []
+
+
+class CompareRequest(BaseModel):
+    profile: Profile = Profile()
+    draft: list[str] = []
+    scenario: list[str] = []
+
+
+@app.post("/alternatives")
+def alternatives(req: AlternativesRequest):
+    """Courses that meet the same ECE requirement as `code` (by the requirement rules only)."""
+    code = checks.normalize_code(req.code)
+    if not code or code not in checks.COURSES:
+        raise HTTPException(404, f"{req.code} is not in our ECE course data.")
+    s = checks.student_from_profile(req.profile.model_dump())
+    plan = [c for c in (checks.normalize_code(p) for p in req.plan) if c]
+    return checks.requirement_alternatives(code, s, plan)
+
+
+@app.post("/compare")
+def compare(req: CompareRequest):
+    """What-if planning: compare the current draft with a scenario. Never changes anything."""
+    s = checks.student_from_profile(req.profile.model_dump())
+    return checks.compare_plans(s, req.draft, req.scenario)
+
+
 @app.post("/chat")
 def chat(req: ChatRequest, request: Request):
     if not req.message.strip():

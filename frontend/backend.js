@@ -393,5 +393,9 @@
     renderPlan();
   });
 
+  // Shared with planner.js (alternatives and what-if planning).
+  window.HPX = { API, chosen, setSection, autoPick, upsert, hasSectionTimes, timeText, profilePayload,
+    noFriday, SECTION_QUARTER, esc };
+
   syncProfile(); renderPrefs(); renderPlan();
 })();

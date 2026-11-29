@@ -54,3 +54,9 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
 - Degree progress summaries count "in progress or partly done" items.
 - Transcript import message updates after Save profile.
 - Scope note (ECE only; Winter 2027 section times) on the welcome message and the My Courses page.
+
+## Alternatives and what-if planning (planner.js, planner.css)
+- Plan panel and schedule: exact overlaps ("MATH 126 section B conflicts with PHYS 121 section A on Mon, Wed and Fri from 10:30–11:20 AM"), a one-click "Switch to section A" when one fixes it, and "No matching section found…" naming the limiting constraint when none does. Same for the No Friday preference.
+- Undo for the most recent draft change (add, remove, section switch, alternative, applied scenario).
+- "See alternatives" on course cards and plan items: other sections (equivalent section), courses that meet the same requirement by the UW ECE "or" rules (requirement alternative), future options with unmet prerequisites, and a sequencing suggestion. Replace / Add as well / Try in a what-if plan. Backend: POST /alternatives.
+- "What if?" panel: current draft vs a temporary scenario; add/remove/switch sections, scenario-only No Friday and credit limit, change summary with requirement groups advanced or no longer advanced (POST /compare), Apply with confirmation + Undo, Start over, notice when the draft changed. Never modifies the draft until applied; nothing is registered.

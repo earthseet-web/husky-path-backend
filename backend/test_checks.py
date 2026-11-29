@@ -301,3 +301,40 @@ def test_chat_limit_per_visitor(monkeypatch):
 def test_recommended_note_hidden_when_already_taking_it():
     assert not any("Recommended first" in n for n in checks.prereq_status("CSE 122", student(FIRST_YEAR))["notes"])
     assert any("Recommended first: CSE 121" in n for n in checks.prereq_status("CSE 122", student({}))["notes"])
+
+
+# ---- alternatives and what-if planning
+def test_alternatives_follow_requirement_rules():
+    s = student({"completed": "MATH 124 3.5, MATH 125 3.2, CHEM 142, CSE 122"})
+    alts = {a["code"]: a for a in checks.requirement_alternatives("PHYS 121", s)["alternatives"]}
+    assert set(alts) == {"PHYS 141"} and alts["PHYS 141"]["kind"] == "same_requirement"
+    # MATH 208 is never an alternative to MATH 207 (different requirement groups)
+    codes = [a["code"] for a in checks.requirement_alternatives("MATH 207", s)["alternatives"]]
+    assert "MATH 208" not in codes and "AMATH 351" in codes
+
+
+def test_alternative_with_unmet_prereqs_is_future_option():
+    s = student({"completed": "MATH 124 3.5, MATH 125 3.2"})
+    alts = {a["code"]: a for a in checks.requirement_alternatives("MATH 126", s)["alternatives"]}
+    assert alts["MATH 136"]["kind"] == "future" and alts["MATH 136"]["prereq"] == "future"
+
+
+def test_done_requirement_offers_no_alternatives():
+    s = student({"completed": "CSE 122"})
+    codes = [a["code"] for a in checks.requirement_alternatives("CSE 123", s)["alternatives"]]
+    assert "CSE 121" not in codes
+
+
+def test_compare_207_vs_208_uses_separate_groups():
+    s = student({"completed": "MATH 124 3.5, MATH 125 3.2, CHEM 142"})
+    c = checks.compare_plans(s, ["MATH 126", "PHYS 121", "MATH 207"], ["MATH 126", "PHYS 121", "MATH 208"])
+    ch = {x["label"]: x["change"] for x in c["requirement_changes"]}
+    assert ch == {"MATH 208 or AMATH 352": "advanced", "MATH 207 or AMATH 351": "no_longer_advanced"}
+    assert c["removed"] == ["MATH 207"] and c["added"] == ["MATH 208"]
+    assert c["draft"]["total_credits"] == c["scenario"]["total_credits"] == 14
+
+
+def test_unknown_grade_is_needs_verification_in_compare():
+    s = student({"completed": "MATH 124, MATH 125"})
+    c = checks.compare_plans(s, [], ["MATH 126"])
+    assert c["scenario"]["courses"][0]["prereq"] == "needs_verification"

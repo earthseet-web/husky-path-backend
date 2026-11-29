@@ -530,3 +530,119 @@ def section_notes(code: str, s: Student, avoid_friday: bool = False) -> tuple[li
             ok = [x["section"] for x in secs if "F" not in x["days"]]
             fits.append(f"Section {', '.join(ok)} avoids Friday")
     return fits, warns
+
+
+# ---------------------------------------------------------------- alternatives and what-if planning
+
+def _requirement_items():
+    """Every requirement item with its group name (placement first)."""
+    for item in REQUIREMENTS["placement"]["items"]:
+        yield "ECE placement", item
+    for grp in REQUIREMENTS["graduation"]:
+        for item in grp["items"]:
+            yield grp["group"].split(" (")[0], item
+
+
+def _item_courses(item: dict) -> list[str]:
+    if item.get("type") == "sequence":
+        return [c for opt in item["options"] for c in opt]
+    return list(item.get("courses", []))
+
+
+def prereq_label(st: dict) -> str:
+    """One status word set used everywhere: ready / needs_verification / future."""
+    if st["status"] == "not_met":
+        return "future"
+    if st["status"] == "met" and st.get("grade_check"):
+        return "needs_verification"
+    return "ready"
+
+
+def _course_option(code: str, s: Student, planned: set[str], kind: str, requirement: str) -> dict:
+    c = COURSES[code]
+    st = prereq_status(code, s, planned=planned)
+    recommended = [n for n in st["notes"] if n.startswith("Recommended first")]
+    return {"code": code, "title": c["title"], "credits": credits_of(code), "kind": kind, "requirement": requirement,
+            "prereq": prereq_label(st), "missing": st["missing"], "grade_check": st["grade_check"],
+            "recommended_prep": [r.replace("Recommended first: ", "").rstrip(".") for r in recommended],
+            "offered": c.get("offered"),
+            "sections": [{**x, "text": section_text(x)} for x in sections_for(code)] if target_has_sections(s) else []}
+
+
+def requirement_alternatives(code: str, s: Student, plan: list[str] | None = None) -> dict:
+    """Other courses that satisfy the SAME requirement item as `code`, by the ECE 'or' rules only.
+
+    For a sequence (MATH 124-126 or honors 134-136) the alternative is the course in the same position
+    of another track. Courses in an 'all of' item have no alternative."""
+    plan = [p for p in (plan or []) if p != code]
+    planned = set(plan)
+    out, seen, labels = [], {code}, []
+    for group, item in _requirement_items():
+        if "type" not in item or code not in _item_courses(item):
+            continue
+        labels.append(f"{group}: {item['label']}")
+        if _item_status(item, s)["status"] == "done":
+            continue   # requirement already met: nothing to replace
+        if item["type"] == "one_of":
+            pool = item["courses"]
+        elif item["type"] == "sequence":
+            pos = next(opt.index(code) for opt in item["options"] if code in opt)
+            pool = [opt[pos] for opt in item["options"] if len(opt) > pos]
+        else:
+            pool = []
+        for alt in pool:
+            if alt in seen or alt not in COURSES or alt in s.completed or alt in s.in_progress:
+                continue
+            seen.add(alt)
+            opt = _course_option(alt, s, planned, "same_requirement", f"{group}: {item['label']}")
+            if opt["prereq"] == "future":
+                opt["kind"] = "future"
+            out.append(opt)
+    me = _course_option(code, s, planned, "original", labels[0] if labels else "Not a listed ECE requirement") \
+        if code in COURSES else None
+    return {"code": code, "course": me, "requirements": labels, "alternatives": out,
+            "sections_quarter": SECTIONS_QUARTER, "target_quarter": s.target_quarter or SECTIONS_QUARTER,
+            "has_section_times": target_has_sections(s)}
+
+
+def plan_requirements(s: Student, codes: list[str]) -> dict:
+    """Which requirement items a planned set of courses moves forward (treated as taken next quarter)."""
+    future = Student(completed=dict(s.completed), in_progress=set(s.in_progress) | set(codes),
+                     english_comp_done=s.english_comp_done, target_credits=s.target_credits,
+                     in_major=s.in_major, target_quarter=s.target_quarter, taking_now=list(s.taking_now))
+    out = {}
+    for group, item in _requirement_items():
+        if "type" not in item:
+            continue
+        by = [c for c in codes if c in _item_courses(item)]
+        if not by:
+            continue
+        before, after = _item_status(item, s), _item_status(item, future)
+        if (before["status"], before["detail"]) != (after["status"], after["detail"]) and before["status"] != "done":
+            out[f"{group}|{item['id']}"] = {"group": group, "label": item["label"], "by": by,
+                                             "status_after": after["status"]}
+    return out
+
+
+def compare_plans(s: Student, draft: list[str], scenario: list[str]) -> dict:
+    """Current draft vs what-if scenario: credits, prerequisites and ECE requirement changes."""
+    draft = [c for c in (normalize_code(x) for x in draft) if c]
+    scenario = [c for c in (normalize_code(x) for x in scenario) if c]
+    a, b = plan_requirements(s, draft), plan_requirements(s, scenario)
+    changes = []
+    for key in dict.fromkeys(list(b) + list(a)):
+        if key in b and key not in a:
+            changes.append({"label": b[key]["label"], "group": b[key]["group"], "change": "advanced", "by": b[key]["by"]})
+        elif key in a and key not in b:
+            changes.append({"label": a[key]["label"], "group": a[key]["group"], "change": "no_longer_advanced",
+                            "by": a[key]["by"]})
+    def side(codes, reqs):
+        chk = check_plan(s, codes) if codes else {"courses": [], "total_credits": 0}
+        return {"courses": [{"code": r["code"], "credits": r["credits"], "prereq": prereq_label(r),
+                             "missing": r["missing"], "grade_check": r.get("grade_check", []),
+                             "already_taken": r["already_taken"] or r["code"] in s.in_progress} for r in chk["courses"]],
+                "total_credits": chk["total_credits"], "requirements": list(reqs.values())}
+    return {"draft": side(draft, a), "scenario": side(scenario, b),
+            "removed": [c for c in draft if c not in scenario], "added": [c for c in scenario if c not in draft],
+            "requirement_changes": changes, "target_credits": s.target_credits,
+            "target_quarter": s.target_quarter or SECTIONS_QUARTER, "has_section_times": target_has_sections(s)}
