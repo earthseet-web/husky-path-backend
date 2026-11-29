@@ -275,3 +275,8 @@ def test_chat_limit_per_visitor(monkeypatch):
     # a different visitor is unaffected
     assert client.post("/chat", json={"message": "hi"}, headers={"x-forwarded-for": "198.51.100.9"}).status_code == 200
     app_module._recent.clear()
+
+
+def test_recommended_note_hidden_when_already_taking_it():
+    assert not any("Recommended first" in n for n in checks.prereq_status("CSE 122", student(FIRST_YEAR))["notes"])
+    assert any("Recommended first: CSE 121" in n for n in checks.prereq_status("CSE 122", student({}))["notes"])

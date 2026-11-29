@@ -160,8 +160,9 @@ def prereq_status(code: str, s: Student, planned: set[str] | None = None) -> dic
         if group.get("alt"):
             text += f"; or {group['alt']}"
         missing.append(text)
-    if course.get("recommended"):
-        notes.append(f"Recommended first: {course['recommended']}.")
+    rec = course.get("recommended")
+    if rec and not s.has(rec, include_in_progress=True):
+        notes.append(f"Recommended first: {rec}.")
     if course.get("notes"):
         notes.append(course["notes"])
     status = "no_prereqs" if not course["prereq"] else ("met" if not missing else "not_met")

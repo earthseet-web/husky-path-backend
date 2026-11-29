@@ -4,6 +4,13 @@ This folder is Adeline's Husky Path front end
 ([Adelinezou/uw-schedule-chatbot-ai-collective-project](https://github.com/Adelinezou/uw-schedule-chatbot-ai-collective-project), commit `9ad8d7b`).
 The first commit that added this folder is her code unchanged, so `git diff` against it shows every change.
 
+## Later updates merged from Adeline's repo
+
+- **2026-11-28:** Jennifer Yijing Wang's Nov 23 changes (commits `246db49`, `91a77ed`): new opening screen
+  (`intro.js`, `intro.css`), cherry-grove background (`grove.js`), hide/show sidebar buttons with Ctrl+B and
+  Ctrl+Shift+B (`sidebar.js`), and layout fixes (`layout.css`). Merged into `index.html` by hand. One difference:
+  the disclaimer under the message box is **kept**, because the site is public.
+
 ## Files
 
 | File | Change |
@@ -11,6 +18,7 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
 | `chat.js`, `data.js`, `enhancements.js`, `chat.css`, `enhancements.css` | **Unchanged** |
 | `backend.js` | **New.** Connects the page to the backend (see below) |
 | `backend.css` | **New.** Styles for the new parts (prerequisite line, source line, degree progress list) |
+| `grove.js`, `intro.js`, `intro.css`, `layout.css`, `sidebar.js` | Jennifer's Nov 23 additions, unchanged |
 | `index.html` | Loads the two new files; text changed from the Computer Science sample to ECE; new "Courses in progress" field on the profile form |
 
 ## What `backend.js` does
