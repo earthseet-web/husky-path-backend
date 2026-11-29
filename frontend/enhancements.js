@@ -62,28 +62,59 @@
     });
   };
   // Transcript parsing: use locally extracted text only and require explicit review.
+  // Reads the UW unofficial transcript layout: AP / extension / transfer credit blocks,
+  // graded UW quarters, and the WORK IN PROGRESS block (this quarter's classes).
   let pending = [];
+  const NOT_PASSED = new Set(['W','HW','NC','NS','I','N','X','RD','Z']);
   const parseTranscript = text => {
     const rows = [];
-    const re = /\b([A-Z][A-Z&]{1,7})\s*[- ]?\s*(\d{3}[A-Z]?)\b/g;
-    for (const line of text.split(/\r?\n/)) {
-      const matches = [...line.toUpperCase().matchAll(re)];
-      if (!matches.length) continue;
-      const m = matches[0], code = `${m[1]} ${m[2]}`;
-      // Accept only credit numbers in a plausible position after the course code.
-      const remainder = line.slice(m.index + m[0].length);
-      const parts = remainder.match(/\b(?:[1-9](?:\.0)?|10(?:\.0)?)\b/g) || [];
-      const credit = parts.length ? Number(parts[0]) : null;
-      if (!rows.some(r => r.code === code)) rows.push({code, credit, grade:'Unverified', include:true});
+    // Department names can contain spaces (E E, IND E, GEN ST, CHEM E, B BIO), so allow 1-3 words.
+    const codeRe = /^\s*([A-Z&]{1,6}(?: [A-Z&]{1,6}){0,2})\s*(\d{3}[A-Z]?)(?!\d)(.*)$/;
+    let section = 'uw';
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.toUpperCase().replace(/\s+/g, ' ').trim();
+      if (!line) continue;
+      if (/WORK IN PROGRESS/.test(line)) { section = 'ip'; continue; }
+      if (section !== 'ip') {
+        if (/ADVANCE[D]? PLACEMENT|\bAP CREDIT|INTERNATIONAL BACCALAUREATE|EXTENSION\/|EXTENSION CREDIT/.test(line) && !/^TOTAL/.test(line)) { section = 'ap'; continue; }
+        if (/TRANSFER CREDIT|TRANSFERRED FROM|COLLEGE IN THE HIGH SCHOOL|RUNNING START/.test(line) && !/^TOTAL/.test(line)) { section = 'transfer'; continue; }
+        if (/^(AUTUMN|WINTER|SPRING|SUMMER) \d{4}\b/.test(line)) { section = 'uw'; continue; }
+      }
+      if (/^(TOTAL|QTR|UW |CUM|CREDITS|NUMBER OF|HIGH SCHOOL)/.test(line)) continue;
+      const m = line.match(codeRe);
+      if (!m) continue;
+      const dept = m[1], rest = m[3];
+      if (/^(AUTUMN|WINTER|SPRING|SUMMER|TOTAL|PAGE|QTR)$/.test(dept)) continue;
+      const code = `${dept} ${m[2]}`;
+      // After the title come credits (e.g. 5.0) and, for graded UW courses, a grade (3.8 or CR/W...).
+      const nums = [...rest.matchAll(/(?:^|\s)(\d{1,2}\.\d)(?=\s|$)/g)];
+      const credit = nums.length ? Number(nums[0][1]) : null;
+      let grade = '';
+      if (nums.length > 1 && Number(nums[1][1]) <= 4) grade = nums[1][1];
+      else if (nums.length) {
+        const after = rest.slice(nums[0].index + nums[0][0].length).trim().split(' ')[0] || '';
+        if (/^(CR|NC|S|NS|W|HW|I|N|X|RD|Z|P|HP|[0-4]\.\d)$/.test(after)) grade = after;
+      }
+      const status = section === 'ip' ? 'in_progress' : 'completed';
+      const source = section === 'ip' ? 'This quarter' : section === 'ap' ? 'AP / test credit' : section === 'transfer' ? 'Transfer credit' : 'UW';
+      const failed = NOT_PASSED.has(grade);
+      if (rows.some(r => r.code === code && r.status === status)) continue;
+      rows.push({code, credit, grade, status, source, include: !failed, note: failed ? `Not passed (${grade})` : ''});
+    }
+    // A course both earned (e.g. AP) and being taken now is a repeat; flag it so the student can decide.
+    for (const r of rows) {
+      if (r.status === 'in_progress' && rows.some(o => o.code === r.code && o.status === 'completed' && o.include))
+        r.note = 'Also listed as earned credit — UW counts it once';
     }
     return rows;
   };
   function review(text) {
     pending = parseTranscript(text);
-    $('importStatus').textContent = pending.length ? `${pending.length} candidate course(s) detected. Review before importing.` : 'No courses detected. Try pasted text with one course per line (e.g. CSE 122 4.0).';
+    const done = pending.filter(r => r.status === 'completed').length, now = pending.length - done;
+    $('importStatus').textContent = pending.length ? `Found ${done} earned and ${now} in-progress course(s). Review before importing.` : 'No courses detected. Try pasted text with one course per line (e.g. CSE 122 4.0 3.7).';
     $('importReview').classList.toggle('hidden', !pending.length);
     $('detectedSummary').textContent = `${pending.length} possible matches`;
-    $('detectedRows').innerHTML = pending.map((r,i) => `<tr><td><input aria-label="Include ${safe(r.code)}" type="checkbox" data-include="${i}" checked></td><td><input aria-label="Course code" value="${safe(r.code)}" data-code="${i}"></td><td><input aria-label="Credits" type="number" step="0.5" min="0" max="30" value="${r.credit ?? ''}" data-credit="${i}" placeholder="Check"></td><td><span>Review transcript</span></td></tr>`).join('');
+    $('detectedRows').innerHTML = pending.map((r,i) => `<tr><td><input aria-label="Include ${safe(r.code)}" type="checkbox" data-include="${i}" ${r.include ? 'checked' : ''}></td><td><input aria-label="Course code" value="${safe(r.code)}" data-code="${i}"></td><td><input aria-label="Credits" type="number" step="0.5" min="0" max="30" value="${r.credit ?? ''}" data-credit="${i}" placeholder="Check"></td><td><select aria-label="Status" data-status="${i}"><option value="completed" ${r.status==='completed'?'selected':''}>Completed</option><option value="in_progress" ${r.status==='in_progress'?'selected':''}>In progress</option></select> <input aria-label="Grade" data-grade="${i}" value="${safe(r.grade)}" placeholder="Grade" size="4" style="width:4.5em"><div class="field-help">${safe(r.source)}${r.note ? ' · ' + safe(r.note) : ''}</div></td></tr>`).join('');
   }
   $('parsePasted').addEventListener('click', () => review($('transcriptPaste').value));
   $('transcriptFile').addEventListener('change', async e => {
@@ -116,19 +147,27 @@
   });
   $('cancelTranscript').addEventListener('click', () => { pending=[]; $('importReview').classList.add('hidden'); $('importStatus').textContent='Import cancelled.'; });
   $('confirmTranscript').addEventListener('click', () => {
-    const codes = [];
-    let creditTotal = 0;
+    const q = (attr, i) => $('detectedRows').querySelector(`[data-${attr}="${i}"]`);
+    const keyOf = v => (v.match(/^(.*?\d{3}[A-Z]?)\b/i)?.[1] || v).toUpperCase().replace(/\s+/g,' ').trim();
+    const listOf = id => $(id).value.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+    const completed = new Map(listOf('studentCompleted').map(v => [keyOf(v), v]));
+    const inProgress = new Map(listOf('studentInProgress').map(v => [keyOf(v), v]));
+    let nDone = 0, nNow = 0, creditTotal = 0;
     for (let i=0;i<pending.length;i++) {
-      if (!$(`detectedRows`).querySelector(`[data-include="${i}"]`).checked) continue;
-      const code = $('detectedRows').querySelector(`[data-code="${i}"]`).value.trim().toUpperCase().replace(/\s+/g,' ');
-      const cr = Number($('detectedRows').querySelector(`[data-credit="${i}"]`).value);
-      if (!/^[A-Z&]{2,8} \d{3}[A-Z]?$/.test(code)) continue;
-      codes.push(code);
-      if (cr > 0 && cr <= 30) creditTotal += cr;
+      if (!q('include', i).checked) continue;
+      const code = q('code', i).value.trim().toUpperCase().replace(/\s+/g,' ');
+      if (!/^[A-Z&]{1,6}(?: [A-Z&]{1,6}){0,2} \d{3}[A-Z]?$/.test(code)) continue;
+      const cr = Number(q('credit', i).value), grade = q('grade', i).value.trim();
+      if (q('status', i).value === 'in_progress') { inProgress.set(code, code); nNow++; }
+      else {
+        // Only numeric grades are stored (e.g. "E E 215 3.8"); CR/S/AP credit is stored as the code alone.
+        completed.set(code, /^[0-4](\.\d)?$/.test(grade) ? `${code} ${grade}` : code); nDone++;
+        if (cr > 0 && cr <= 30) creditTotal += cr;
+      }
     }
-    const old = $('studentCompleted').value.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
-    $('studentCompleted').value = [...new Set([...old, ...codes])].join(', ');
-    $('importStatus').textContent = `Added ${codes.length} course code(s) to the form; ${creditTotal} detected credits (unverified). Click Save profile to confirm. Grades, transfer credits, repeats, and degree applicability are not assessed.`;
+    $('studentCompleted').value = [...completed.values()].join(', ');
+    $('studentInProgress').value = [...inProgress.values()].join(', ');
+    $('importStatus').textContent = `Added ${nDone} completed and ${nNow} in-progress course(s) (${creditTotal} earned credits, unverified). Click Save profile to confirm. Repeats and degree applicability are not checked.`;
     $('importReview').classList.add('hidden'); pending=[];
   });
   renderTimetable();
