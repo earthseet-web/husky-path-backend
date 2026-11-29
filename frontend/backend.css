@@ -14,3 +14,12 @@ table.sections td a{font-size:11px;margin-left:6px}
 .profile-nudge[hidden]{display:none}
 .profile-nudge button,.inline-link{border:0;background:none;color:#4b2e83;font-weight:700;cursor:pointer;padding:0;font:inherit;text-decoration:underline}
 .is-intro .profile-nudge{width:min(720px,100%);margin:16px auto 0}
+.reset-btn{border:1px solid #e3dcec;background:rgba(255,255,255,.85);color:#6e687e;border-radius:8px;padding:7px 11px;font:600 11px 'DM Sans',sans-serif;cursor:pointer;display:flex;align-items:center;gap:5px}
+.reset-btn:hover{color:#b5403a;border-color:#e8c3c0;background:#fff6f5}
+.reset-btn b{font-weight:600}
+.reset-list{margin:4px 0 10px;padding-left:20px;font-size:13px;color:#514c61;line-height:1.8}
+.reset-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.reset-actions .primary{margin:0}
+.reset-confirm{background:#b5403a}
+.reset-confirm:hover{background:#9a332e}
+@media(max-width:700px){.reset-btn b{display:none}.reset-btn{padding:6px 8px}}

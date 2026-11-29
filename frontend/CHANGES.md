@@ -36,7 +36,9 @@ The first commit that added this folder is her code unchanged, so `git diff` aga
   replacing the fictional Computer Science audit (still available if the backend is down).
 - **Blank profile:** every visitor starts with no name or courses ("Add your profile") and is prompted to import a
   transcript or type their courses. Answers before that are marked as general advice. Browsers that saved the old
-  fictional "Jordan Lee" sample are cleared once. The name field is optional.
+  fictional "Jordan Lee" sample are cleared once. Name and major are optional; only courses matter.
+- **Reset button** (top bar): a confirmation pop-up, then clears the conversation, profile, preferences, plan
+  and chosen sections from this browser and reloads the page. Cancel or Escape keeps everything.
 
 ## Known gaps
 

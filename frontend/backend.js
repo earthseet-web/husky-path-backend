@@ -232,6 +232,29 @@
     notify(`${c.code}: section ${c.lecture.id} · ${c.lecture.time}`);
   });
 
+  /* ---------- Reset everything (with a confirmation pop-up) ---------- */
+  function resetEverything() {
+    try {   // everything Husky Path saved in this browser: profile, courses, preferences, verified professors
+      for (const store of [localStorage, sessionStorage]) {
+        Object.keys(store).filter(k => k.startsWith('huskyPath')).forEach(k => store.removeItem(k));
+      }
+    } catch { /* storage blocked: nothing was saved */ }
+    location.reload();   // also clears the conversation, plan and chosen sections, which live only in memory
+  }
+
+  $('resetAll').addEventListener('click', () => {
+    openModal(`<span class="eyebrow">RESET</span><h2 id="modalTitle">Start over?</h2>
+      <p class="detail-text">This clears everything Husky Path has in this browser:</p>
+      <ul class="reset-list"><li>Your conversation with the assistant</li><li>Your name, major, courses and goals</li>
+        <li>Your preferences, draft plan and chosen sections</li></ul>
+      <p class="detail-text"><b>This can't be undone.</b></p>
+      <div class="reset-actions"><button type="button" class="secondary-action" id="resetCancel">Cancel</button>
+        <button type="button" class="primary reset-confirm" id="resetConfirm">Reset everything</button></div>`);
+    $('resetCancel').addEventListener('click', closeModal);
+    $('resetConfirm').addEventListener('click', resetEverything);
+    $('resetCancel').focus();   // safe default: Enter cancels
+  });
+
   /* ---------- degree progress from the backend's ECE requirement checks ---------- */
   const ICON = { done: '✓', in_progress: '◐', partial: '◐', missing: '○', not_tracked: '…' };
   const STATUS = { done: 'Done', in_progress: 'In progress', partial: 'Partly done', missing: 'Still needed', not_tracked: 'Check DARS' };
